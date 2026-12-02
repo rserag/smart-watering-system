@@ -1,8 +1,8 @@
-fastapi==0.142.2
-uvicorn[standard]==0.54.0
-SQLAlchemy[asyncio]==2.1.3
-asyncpg==0.31.0
-pydantic-settings==2.15.0
-Authlib==1.8.0
-httpx==0.28.1
+fastapi==0.165.0
+uvicorn[standard]==0.55.0
+SQLAlchemy[asyncio]==2.1.9
+asyncpg==0.32.0
+pydantic-settings==2.16.3
+Authlib==1.9.10
+httpx==0.29.0
 itsdangerous==2.2.0
