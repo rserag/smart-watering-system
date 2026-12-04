@@ -45,6 +45,26 @@ class ZoneTelemetry(BaseModel):
     recovery_generation: int = Field(default=0, alias="recoveryGeneration", strict=True, ge=0, le=4294967295)
 
 
+class SoilProbeLayer(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    layer: int = Field(ge=1, le=5)
+    address: int = Field(ge=1, le=254)
+    moisture_percent: float | None = Field(default=None, alias="moisturePercent", ge=0, le=100)
+    age_ms: int | None = Field(default=None, alias="ageMs", ge=0)
+    fresh: bool
+    status: str = Field(max_length=20)
+    ok_count: int = Field(default=0, alias="okCount", ge=0)
+    error_count: int = Field(default=0, alias="errorCount", ge=0)
+
+
+class SoilProbeTelemetry(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    zone_id: int = Field(alias="zoneId", ge=1, le=16)
+    driving_layer: int = Field(alias="drivingLayer", ge=1, le=5)
+    started: bool
+    layers: list[SoilProbeLayer] = Field(min_length=1, max_length=5)
+
+
 class TelemetryMessage(BaseModel):
     model_config = ConfigDict(extra="ignore")
     type: Literal["telemetry"]
@@ -69,6 +89,7 @@ class TelemetryMessage(BaseModel):
     telegram_time_ready: bool = Field(default=False, alias="telegramTimeReady")
     telegram_last_failure_stage: str | None = Field(default=None, alias="telegramLastFailureStage", max_length=40)
     zones: list[ZoneTelemetry] = Field(min_length=1, max_length=16)
+    soil_probe: SoilProbeTelemetry | None = Field(default=None, alias="soilProbe")
 
     @model_validator(mode="after")
     def validate_diagnostics(self):

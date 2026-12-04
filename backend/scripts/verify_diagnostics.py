@@ -11,6 +11,7 @@ import contextlib
 import json
 import os
 import time
+from datetime import datetime, timedelta, timezone
 from urllib.parse import urlparse
 from uuid import uuid4
 
@@ -47,10 +48,18 @@ class FixtureController:
             "automationHeld": self.held,
         }
 
+    def probe(self, details):
+        # Firmware 0.9.0 reports the SEM2255 probe that feeds zone 5.
+        layers = [{"layer": layer, "address": layer, "moisturePercent": 18.5 + layer * 5, "ageMs": 1000,
+                   "fresh": True, "status": "ok", "okCount": 3, "errorCount": 0,
+                   **({"lastFrame": "01 03 02 00 B9 79 C6"} if details else {})} for layer in (1, 2, 3)]
+        return {"zoneId": 5, "drivingLayer": 2, "started": True, "layers": layers,
+                **({"rxPin": 16, "txPin": 17, "dePin": 4, "baud": 4800} if details else {})}
+
     def zones(self):
         zones = []
-        for index in range(1, 5):
-            physical = 2250 - index * 110
+        for index in range(1, 6):
+            physical = 2250 - index * 110 if index < 5 else 235
             raw = self.overrides.get(index, physical)
             percent = max(0, min(100, round(100 * (2600 - raw) / 1350)))
             pulse = self.pulses.get(index)
@@ -83,14 +92,14 @@ class FixtureController:
             "type": "debug.snapshot", "schemaVersion": 1, "deviceId": DEVICE,
             "bootId": self.boot, "sequence": self.sequence, "uptimeMs": self.uptime(),
             "configRevision": 1, "session": self.session(),
-            "hardware": {"board": "esp32dev", "relayPins": [27, 26, 25, 33],
-                         "sensorPins": [34, 35, 36, 39], "tankPin": 23,
+            "hardware": {"board": "esp32dev", "relayPins": [27, 26, 25, 33, 18],
+                         "sensorPins": [34, 35, 36, 39, None], "tankPin": 23,
                          "relayActiveHigh": True,
                          "oled": {"sda": 21, "scl": 22, "address": 60, "available": True}},
             "tank": {"physicalLow": False, "effectiveLow": bool(self.tank_override),
                      "low": bool(self.tank_override), "pendingLow": bool(self.tank_override),
                      "debounceRemainingMs": 0, "overrideLow": self.tank_override},
-            "zones": self.zones(),
+            "zones": self.zones(), "soilProbe": self.probe(True),
         }
         if request_id:
             message["requestId"] = request_id
@@ -104,6 +113,7 @@ class FixtureController:
             "uptimeMs": self.uptime(), "configRevision": 1, "wifiRssi": -52,
             "mainTankLow": bool(self.tank_override), "diagnosticsVersion": 1,
             "debug": self.session(), "simulation": self.mode == "simulation", "zones": self.zones(),
+            "soilProbe": self.probe(False),
         }))
 
     async def event(self, socket, command, status, result=None):
@@ -233,8 +243,16 @@ async def main():
                     await asyncio.sleep(0.1)
                 assert response.status_code == 200, response.text
                 data = response.json()
-                assert data["canControl"] and data["supported"] and len(data["snapshot"]["zones"]) == 4, data
-                before = (await client.get(path + "/latest")).json()["zones"][0]["raw"]
+                assert data["canControl"] and data["supported"] and len(data["snapshot"]["zones"]) == 5, data
+                assert data["snapshot"]["soilProbe"]["layers"][1]["lastFrame"], data
+                latest = (await client.get(path + "/latest")).json()
+                before = latest["zones"][0]["raw"]
+                assert latest["soilProbe"]["drivingLayer"] == 2, latest
+                now = datetime.now(timezone.utc)
+                probe_history = await client.get(path + "/soil-probe/history", params={
+                    "from": (now - timedelta(hours=1)).isoformat(), "to": (now + timedelta(minutes=1)).isoformat()})
+                assert probe_history.status_code == 200, probe_history.text
+                assert [item["layer"] for item in probe_history.json()["layers"]] == [1, 2, 3], probe_history.text
                 start = await client.post(path + "/debug/session", json={"mode": "simulation", "expectedBootId": fixture.boot})
                 assert start.status_code == 200, start.text
                 session_id = start.json()["sessionId"]

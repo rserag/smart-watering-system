@@ -73,6 +73,17 @@ def test_read_returns_actual_pulse_and_zone_limit(client):
     assert not state["writes"]
 
 
+def test_five_zone_controller_exposes_probe_zone_pulse(client):
+    http, state, _ = client
+    probe = {**state["snapshot"]["config"]["zones"][0], "id": 5, "enabled": False, "dryRaw": 0, "wetRaw": 1000}
+    state["snapshot"]["config"]["zones"].append(probe)
+    response = http.get("/api/devices/garden/zones/5/pulse")
+    assert response.status_code == 200
+    assert response.json()["zoneId"] == 5
+    state["snapshot"]["config"]["zones"][4]["id"] = 6
+    assert http.get(URL).status_code == 409
+
+
 def test_save_preserves_all_other_settings_and_verifies_device(client):
     http, state, _ = client
     state["snapshot"]["config"]["futureSetting"] = {"keep": True}

@@ -60,6 +60,8 @@ class WateringController {
   bool setDebugTank(bool low, uint32_t now, const char *&error);
   bool clearDebugInput(const char *input, int zone, uint32_t now, const char *&error);
   void debugSample(uint32_t now);
+  // Latest fresh reading from the RS-485 probe that feeds PROBE_ZONE.
+  void setProbeReading(bool valid, uint16_t moistureRaw);
   bool consumeDebugAction(DebugActionEvent &event);
   DebugMode debugMode() const;
   bool debugSessionActive() const;
@@ -125,8 +127,10 @@ class WateringController {
   esp_timer_handle_t debugTankTimer_ = nullptr;
   volatile bool debugTankCutoffTriggered_ = false;
   portMUX_TYPE outputMux_ = portMUX_INITIALIZER_UNLOCKED;
-  int16_t soilOverrides_[ZONE_COUNT] = {-1, -1, -1, -1};
+  int16_t soilOverrides_[ZONE_COUNT] = {-1, -1, -1, -1, -1};
   int8_t tankOverride_ = -1;
+  bool probeValid_ = false;
+  uint16_t probeRaw_ = 0;
   bool physicalTankLow_ = true;
   bool effectiveTankLow_ = true;
   SensorState savedLiveSensors_[ZONE_COUNT]{};

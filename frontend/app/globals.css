@@ -295,3 +295,8 @@ input[aria-invalid='true'] { border-color:var(--danger); }
  .debug-wiring { display:block; }.debug-wiring .debug-board { max-width:300px; }.debug-wiring .debug-pin-detail { margin-top:0; }.debug-wiring-values { grid-template-columns:1fr 1fr; }.debug-control-form { gap:9px; }.debug-control-form > label { flex:1 1 130px; }.debug-control-form input[type=number] { max-width:none; }.debug-control-form > .garden-button { flex:1 1 90px; }.debug-inspected-values { grid-template-columns:1fr 1fr; }.debug-panel-heading .debug-tag { max-width:95px; }.debug-zone-selector button { padding:11px; }.debug-zone-selector button small { font-size:.6rem; }
  .debug-audit-filter input { width:100%; }.debug-panel-heading .debug-audit-filter { font-size:.55rem; }.debug-scenario-footer .garden-button { flex:1; }.debug-scenario-footer .garden-caption { flex-basis:100%; }
 }
+.garden-soil-profile { margin-top:20px; padding-top:18px; border-top:1px solid var(--line); }
+.garden-soil-profile ul { list-style:none; margin:12px 0 8px; padding:0; display:grid; gap:10px; }
+.garden-soil-profile li { display:grid; grid-template-columns:minmax(130px,1fr) 2fr minmax(120px,1fr); gap:12px; align-items:center; font-size:.875rem; }
+.garden-soil-profile small { color:var(--muted); }
+@media (max-width: 760px) { .garden-soil-profile li { grid-template-columns:1fr; gap:4px; } }

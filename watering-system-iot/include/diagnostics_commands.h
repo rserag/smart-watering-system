@@ -107,8 +107,8 @@ inline bool validateDiagnosticsCommand(JsonObjectConst root, const char *bootId,
   const bool needsZone = std::strcmp(type, "debug.output.pulse") == 0 ||
                          (std::strcmp(type, "debug.input.set") == 0 && std::strcmp(root["input"].as<const char *>(), "soil") == 0);
   if ((needsZone || diagnosticsHasField(root, "zoneId")) &&
-      (!root["zoneId"].is<uint8_t>() || root["zoneId"].as<uint8_t>() < 1 || root["zoneId"].as<uint8_t>() > 4)) {
-    error = "zoneId must be an integer from 1 to 4"; return false;
+      (!root["zoneId"].is<uint8_t>() || root["zoneId"].as<uint8_t>() < 1 || root["zoneId"].as<uint8_t>() > 5)) {
+    error = "zoneId must be an integer from 1 to 5"; return false;
   }
   // Match whole tokens to reject unknown fields, including misplaced parameters.
   for (JsonPairConst entry : root) {

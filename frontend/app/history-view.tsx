@@ -98,6 +98,18 @@ export default function HistoryView({device, zoneId, onZoneChange, period, metri
   const selectedZone = device.zones.find(zone => zone.id === zoneId);
   const displayedRange = data?.range ?? range;
   const refreshing = !!data && data.range.to.getTime() !== range.to.getTime() && !error;
+  const probeZone = device.soilProbe?.zoneId === zoneId;
+  const [probeHistory,setProbeHistory] = useState<{key:string; layers:{layer:number; points:HistoryPoint[]}[]} | null>(null);
+  useEffect(() => {
+    if (!probeZone) return;
+    const controller = new AbortController();
+    const query = new URLSearchParams({from:range.from.toISOString(), to:range.to.toISOString(), bucket_seconds:String(range.bucket)});
+    fetchJson<{layers:{layer:number; points:HistoryPoint[]}[]}>(`devices/${encodeURIComponent(device.id)}/soil-probe/history?${query}`,{signal:controller.signal})
+      .then(history => { if (!controller.signal.aborted) setProbeHistory({key,layers:history.layers}); })
+      .catch(() => { if (!controller.signal.aborted) setProbeHistory({key,layers:[]}); });
+    return () => controller.abort();
+  },[device.id,probeZone,range,key]);
+  const probeLayers = probeHistory?.key === key ? probeHistory.layers : null;
   const exportQuery = new URLSearchParams({from:displayedRange.from.toISOString(),to:displayedRange.to.toISOString(),zone_id:String(zoneId)});
   return <>
     <div className="garden-history-toolbar"><label>Zone<select value={zoneId} onChange={event => onZoneChange(Number(event.target.value))}>{device.zones.map(zone => <option value={zone.id} key={zone.id}>{zoneName(zone)}{zone.name ? ` · Zone ${zone.id}` : ''}</option>)}</select></label><label>Metric<select value={metric} onChange={event => onFilterChange({metric:event.target.value})}>{Object.entries(metrics).map(([value,item]) => <option key={value} value={value}>{item.label}</option>)}</select></label><label>Period<select value={period} onChange={event => {onFilterChange({period:event.target.value});setRefreshAt(Date.now());}}><option value="24h">Last 24 hours</option><option value="7d">Last 7 days</option><option value="30d">Last 30 days</option></select></label><a className="garden-button garden-export" href={`/api/devices/${encodeURIComponent(device.id)}/history.csv?${exportQuery}`}>Export CSV</a></div>
@@ -106,6 +118,9 @@ export default function HistoryView({device, zoneId, onZoneChange, period, metri
       {error && data && <div className="garden-error" role="alert"><span>Could not refresh. Showing the previous readings.</span><button className="garden-button" onClick={() => setRefreshAt(Date.now())}>Try again</button></div>}
       {error && !data ? <div className="garden-chart-empty" role="alert"><p>{error}</p><button className="garden-button" onClick={() => setRefreshAt(Date.now())}>Try again</button></div> : !data ? <div className="garden-chart-empty" role="status">Loading readings…</div> : data.points.length ? <HistoryChart key={key} points={data.points} events={data.events} range={displayedRange} metric={metric} thresholds={selectedZone?.thresholds} /> : <div className="garden-chart-empty">No readings in this period.</div>}
     </section>
+    {probeZone && <section className="garden-chart-panel" aria-label="Soil profile history"><div className="garden-chart-heading"><div><p className="garden-eyebrow">SEM2255 probe</p><h2>Soil moisture by depth</h2></div></div>
+      {!probeLayers ? <div className="garden-chart-empty" role="status">Loading probe readings…</div> : probeLayers.length ? probeLayers.map(item => <div key={item.layer}><h3 className="garden-eyebrow">Layer {item.layer}{item.layer === device.soilProbe?.drivingLayer ? ' · drives this zone' : ''}</h3><HistoryChart key={`${key}/${item.layer}`} points={item.points} events={[]} range={displayedRange} metric="moisturePercent" thresholds={null} /></div>) : <div className="garden-chart-empty">No probe readings in this period.</div>}
+    </section>}
     <section className="garden-events" aria-labelledby="watering-events-heading"><div className="garden-section-heading"><h2 id="watering-events-heading">Watering events</h2><span className="garden-caption">{zoneName(selectedZone ?? {id:zoneId})}</span></div>{data ? data.events.length ? <ul>{data.events.map(event => <li key={event.id}><time dateTime={event.startedAt}>{formatTime(event.startedAt)}</time><span><strong>{zoneName(device.zones.find(zone => zone.id === event.zoneId) ?? {id:event.zoneId})}</strong><small>{event.source} watering · {event.status}</small></span><strong>{formatDuration(event.durationMs)}</strong></li>)}</ul> : <p className="garden-events-empty">No watering events in this period.</p> : <p className="garden-events-empty">{error ? 'Watering events are unavailable.' : 'Loading watering events…'}</p>}</section>
   </>;
 }

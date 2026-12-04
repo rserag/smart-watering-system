@@ -4,13 +4,14 @@
 
 #include "display_test_state.h"
 #include "display_manager.h"
+#include "soil_probe.h"
 #include "telegram_notifier.h"
 
 namespace watering {
 class NetworkManager {
  public:
   NetworkManager(WateringController &controller, ConfigStore &, SystemConfig &,
-                 TelegramNotifier &, DisplayManager &display)
+                 TelegramNotifier &, DisplayManager &display, SoilProbe &)
       : controller_(controller), display_(display) {}
   void begin() {}
   bool wifiConnected() const { return true; }

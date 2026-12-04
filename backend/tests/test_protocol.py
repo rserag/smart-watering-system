@@ -99,6 +99,26 @@ def test_telemetry_accepts_main_tank_low_state() -> None:
     assert telemetry.telegram_hourly_silent is True
 
 
+def test_telemetry_carries_soil_probe_layers() -> None:
+    zone = {"id": 5, "raw": 235, "filteredRaw": 235, "relativeMoisturePercent": 23, "sensorValid": True,
+            "phase": "disabled", "relayOn": False, "wateringOnMsThisCycle": 0, "fault": None}
+    message = {"type": "telemetry", "schemaVersion": 1, "deviceId": "garden", "bootId": "boot-1",
+               "sequence": 1, "uptimeMs": 1000, "configRevision": 1, "wifiRssi": -60, "zones": [zone],
+               "soilProbe": {"zoneId": 5, "drivingLayer": 2, "started": True, "layers": [
+                   {"layer": 1, "address": 1, "moisturePercent": 23.5, "ageMs": 900, "fresh": True,
+                    "status": "ok", "okCount": 2, "errorCount": 0},
+                   {"layer": 2, "address": 2, "moisturePercent": None, "ageMs": None, "fresh": False,
+                    "status": "timeout", "okCount": 0, "errorCount": 2}]}}
+    telemetry = TelemetryMessage.model_validate(message)
+    assert telemetry.soil_probe.layers[0].moisture_percent == 23.5
+    assert telemetry.model_dump(by_alias=True)["soilProbe"]["layers"][1]["status"] == "timeout"
+    message["soilProbe"]["layers"][0]["moisturePercent"] = 101
+    with pytest.raises(ValidationError):
+        TelemetryMessage.model_validate(message)
+    del message["soilProbe"]
+    assert TelemetryMessage.model_validate(message).soil_probe is None
+
+
 def test_hourly_silent_command_accepts_only_boolean_values() -> None:
     assert CommandRequest.model_validate({"command": "telegram.hourlySilent.set", "parameters": {"enabled": False}}).parameters == {"enabled": False}
     for enabled in (None, 1, "true"):

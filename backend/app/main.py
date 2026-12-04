@@ -36,6 +36,7 @@ from app.models import (
     TelegramDelivery,
     UserSession,
     WateringEvent,
+    SoilProbeSample,
     ZoneSample,
     ZoneSettings,
 )
@@ -215,6 +216,7 @@ async def latest_snapshot(session: AsyncSession, device: Device) -> dict[str, An
         "mainTankLastChangedAt": tank_state.last_changed_at.isoformat() if tank_state is not None else None,
         **telegram_status,
         "zones": zones,
+        "soilProbe": latest.payload.get("soilProbe") if latest is not None else None,
     }
 
 
@@ -271,7 +273,7 @@ async def update_zone_name(
 @app.get("/api/devices/{device_id}/zones/{zone_id}/pulse")
 async def get_zone_pulse(
     device_id: str,
-    zone_id: Annotated[int, Path(ge=1, le=4)],
+    zone_id: Annotated[int, Path(ge=1, le=5)],
     _: Annotated[UserSession, Depends(require_user)],
     session: Annotated[AsyncSession, Depends(get_session)],
 ) -> dict[str, Any]:
@@ -283,7 +285,7 @@ async def get_zone_pulse(
 @app.patch("/api/devices/{device_id}/zones/{zone_id}/pulse")
 async def update_zone_pulse(
     device_id: str,
-    zone_id: Annotated[int, Path(ge=1, le=4)],
+    zone_id: Annotated[int, Path(ge=1, le=5)],
     request: PulseRequest,
     user: Annotated[UserSession, Depends(require_operator)],
     session: Annotated[AsyncSession, Depends(get_session)],
@@ -397,6 +399,47 @@ async def get_history(
             }
             for row in result
         ],
+    }
+
+
+@app.get("/api/devices/{device_id}/soil-probe/history")
+async def get_soil_probe_history(
+    device_id: str,
+    _: Annotated[UserSession, Depends(require_user)],
+    session: Annotated[AsyncSession, Depends(get_session)],
+    from_time: datetime = Query(alias="from"),
+    to_time: datetime = Query(alias="to"),
+    bucket_seconds: int = Query(default=300, ge=10, le=86400),
+) -> dict[str, Any]:
+    if to_time <= from_time or to_time - from_time > timedelta(days=366):
+        raise HTTPException(status_code=400, detail="Invalid history range")
+    result = await session.execute(
+        text(
+            """
+            SELECT
+              layer,
+              date_bin(INTERVAL '1 second' * :bucket_seconds, received_at, TIMESTAMPTZ '2000-01-01') AS bucket,
+              AVG(moisture_percent) AS average,
+              MIN(moisture_percent) AS minimum,
+              MAX(moisture_percent) AS maximum,
+              COUNT(*) AS samples
+            FROM soil_probe_samples
+            WHERE device_id = :device_id AND received_at >= :from_time AND received_at <= :to_time
+            GROUP BY layer, bucket
+            ORDER BY layer, bucket
+            """
+        ),
+        {"bucket_seconds": bucket_seconds, "device_id": device_id, "from_time": from_time, "to_time": to_time},
+    )
+    layers: dict[int, list[dict[str, Any]]] = {}
+    for row in result:
+        layers.setdefault(row.layer, []).append({
+            "timestamp": row.bucket.isoformat(), "average": float(row.average),
+            "minimum": float(row.minimum), "maximum": float(row.maximum), "samples": row.samples,
+        })
+    return {
+        "deviceId": device_id, "bucketSeconds": bucket_seconds,
+        "layers": [{"layer": layer, "points": points} for layer, points in sorted(layers.items())],
     }
 
 
@@ -763,6 +806,13 @@ async def record_telemetry(message: TelemetryMessage) -> dict[str, Any] | None:
                         fault=zone.fault,
                     )
                 )
+            # Only fresh probe readings enter history; a stale layer repeats an old value.
+            for layer in message.soil_probe.layers if message.soil_probe else []:
+                if layer.fresh and layer.moisture_percent is not None:
+                    session.add(SoilProbeSample(
+                        telemetry_id=sample.id, device_id=message.device_id, layer=layer.layer,
+                        received_at=received_at, moisture_percent=layer.moisture_percent,
+                    ))
             await session.commit()
         except IntegrityError:
             await session.rollback()

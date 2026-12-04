@@ -9,8 +9,8 @@ using namespace watering;
 
 namespace {
 
-constexpr uint8_t relayPins[ZONE_COUNT] = {1, 2, 3, 4};
-constexpr uint8_t sensorPins[ZONE_COUNT] = {11, 12, 13, 14};
+constexpr uint8_t relayPins[ZONE_COUNT] = {1, 2, 3, 4, 5};
+constexpr uint8_t sensorPins[ZONE_COUNT] = {11, 12, 13, 14, PROBE_SENSOR_PIN};
 constexpr uint8_t tankPin = 20;
 
 SystemConfig testConfig() {
@@ -35,7 +35,7 @@ void resetEnvironment() {
   controller_test::preferencesOpenFails = false;
   controller_test::preferencesWriteFails = false;
   controller_test::storedPreferences.clear();
-  for (uint8_t pin : sensorPins) controller_test::analog[pin] = 2600;
+  for (uint8_t pin : sensorPins) if (pin != PROBE_SENSOR_PIN) controller_test::analog[pin] = 2600;
   controller_test::digital[tankPin] = HIGH;
 }
 
@@ -341,7 +341,94 @@ void testIntermittentReadingPreservesSoakTimerAndCycleBudget() {
 
 }  // namespace
 
+// Byte layout written by firmware 0.8.x (four zones), kept here on purpose.
+struct LegacyConfig {
+  uint16_t schemaVersion;
+  uint32_t revision;
+  bool automaticWateringEnabled;
+  uint32_t sampleIntervalMs;
+  uint32_t telemetryIntervalMs;
+  uint8_t maxConcurrentZones;
+  ZoneConfig zones[4];
+};
+struct LegacyRecord {
+  uint32_t magic;
+  uint16_t recordSize;
+  LegacyConfig config;
+  uint32_t checksum;
+};
+
+void testLegacyFourZoneConfigMigrates() {
+  resetEnvironment();
+  const SystemConfig defaults = makeDefaultConfig();
+  LegacyRecord record{};
+  record.magic = 0x57415452;
+  record.recordSize = sizeof(record);
+  record.config.schemaVersion = CONFIG_SCHEMA_VERSION;
+  record.config.revision = 42;
+  record.config.automaticWateringEnabled = false;
+  record.config.sampleIntervalMs = 7000;
+  record.config.telemetryIntervalMs = 9000;
+  record.config.maxConcurrentZones = 1;
+  memcpy(record.config.zones, defaults.zones, sizeof(record.config.zones));
+  record.config.zones[1].dryRaw = 3100;
+  record.config.zones[1].wetRaw = 1400;
+  record.checksum = ConfigStore::checksum(
+      reinterpret_cast<const uint8_t *>(&record.config), sizeof(record.config));
+  const auto *bytes = reinterpret_cast<const uint8_t *>(&record);
+  controller_test::storedPreferences["config"] =
+      std::vector<uint8_t>(bytes, bytes + sizeof(record));
+
+  ConfigStore store;
+  SystemConfig loaded{};
+  assert(store.load(loaded));
+  assert(loaded.revision == 42 && !loaded.automaticWateringEnabled);
+  assert(loaded.sampleIntervalMs == 7000 && loaded.telemetryIntervalMs == 9000);
+  assert(loaded.zones[1].dryRaw == 3100 && loaded.zones[1].wetRaw == 1400);
+  assert(!loaded.zones[PROBE_ZONE].enabled);
+  assert(loaded.zones[PROBE_ZONE].dryRaw == 0);
+  assert(loaded.zones[PROBE_ZONE].wetRaw == PROBE_RAW_MAX);
+
+  // A saved five-zone record round-trips; a corrupt legacy one is refused.
+  assert(store.save(loaded));
+  SystemConfig reloaded{};
+  assert(store.load(reloaded) && reloaded.zones[1].dryRaw == 3100);
+  ++record.checksum;
+  controller_test::storedPreferences["config"] =
+      std::vector<uint8_t>(bytes, bytes + sizeof(record));
+  assert(!store.load(reloaded));
+}
+
+void testProbeZoneFollowsProbeReading() {
+  resetEnvironment();
+  ConfigStore store;
+  SystemConfig config = testConfig();
+  config.zones[0].enabled = false;
+  config.zones[PROBE_ZONE].enabled = true;
+  assert(validateConfig(config).valid);
+  WateringController controller(relayPins, sensorPins, tankPin);
+  controller.begin(config, &store);
+
+  controller.setProbeReading(true, 250);
+  tick(controller);
+  const SensorState &sensor = controller.sensorState(PROBE_ZONE);
+  assert(sensor.valid && sensor.latestRaw == 250 && sensor.moisturePercent == 25);
+
+  // A stale probe is an invalid sensor: the enabled zone faults, never waters.
+  controller.setProbeReading(false, 0);
+  tick(controller, 4);
+  assert(!controller.sensorState(PROBE_ZONE).valid);
+  assert(controller.zoneState(PROBE_ZONE).fault == FaultCode::SensorInvalid);
+  assert(!controller.zoneState(PROBE_ZONE).relayOn);
+
+  // ADC-scale calibration is rejected for the probe zone.
+  config.zones[PROBE_ZONE].dryRaw = 2600;
+  assert(!validateConfig(config).valid);
+}
+
 int main() {
+  testLegacyFourZoneConfigMigrates();
+  testProbeZoneFollowsProbeReading();
   testDurablePauseAndFreshResume();
   testPersistenceFailureAndChannelIsolation();
   testPauseSurvivesEmergencyAndFailedReads();

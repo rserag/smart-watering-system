@@ -73,11 +73,51 @@ bool hasZoneConfigFields(JsonObjectConst zone) {
 
 NetworkManager::NetworkManager(WateringController &controller,
                                ConfigStore &configStore, SystemConfig &config,
-                               TelegramNotifier &telegram, DisplayManager &display)
+                               TelegramNotifier &telegram, DisplayManager &display,
+                               SoilProbe &probe)
     : controller_(controller),
       configStore_(configStore),
       config_(config),
-      telegram_(telegram), display_(display) {}
+      telegram_(telegram), display_(display), probe_(probe) {}
+
+void NetworkManager::appendSoilProbe(JsonObject probe, uint32_t now,
+                                     bool details) const {
+  probe["zoneId"] = PROBE_ZONE + 1;
+  probe["drivingLayer"] = SoilProbe::DRIVING_LAYER + 1;
+  probe["started"] = probe_.started();
+  if (details) {
+    probe["rxPin"] = probe_.rxPin();
+    probe["txPin"] = probe_.txPin();
+    probe["dePin"] = probe_.dePin();
+    probe["baud"] = SoilProbe::BAUD;
+  }
+  JsonArray layers = probe["layers"].to<JsonArray>();
+  for (uint8_t index = 0; index < SoilProbe::LAYER_COUNT; ++index) {
+    const SoilProbe::Layer &layer = probe_.layer(index);
+    JsonObject item = layers.add<JsonObject>();
+    item["layer"] = index + 1;
+    item["address"] = SoilProbe::layerAddress(index);
+    if (layer.everRead) {
+      item["moisturePercent"] = layer.moistureRaw / 10.0f;
+      item["ageMs"] = now - layer.readAt;
+    } else {
+      item["moisturePercent"] = nullptr;
+      item["ageMs"] = nullptr;
+    }
+    item["fresh"] = probe_.layerFresh(index, now);
+    item["status"] = modbus::readStatusName(layer.status);
+    item["okCount"] = layer.okCount;
+    item["errorCount"] = layer.errorCount;
+    if (details) {
+      // Last raw reply, so wiring or addressing faults can be read remotely.
+      char hex[3 * sizeof(layer.frame) + 1] = "";
+      for (uint8_t byte = 0; byte < layer.frameLength; ++byte) {
+        snprintf(hex + 3 * byte, 4, byte == 0 ? "%02X" : " %02X", layer.frame[byte]);
+      }
+      item["lastFrame"] = hex;
+    }
+  }
+}
 
 void NetworkManager::begin() {
   const uint64_t chipId = ESP.getEfuseMac();
@@ -409,7 +449,8 @@ void NetworkManager::sendDebugSnapshot(uint32_t now, const char *requestId) {
   JsonArray adcPins = hardware["sensorPins"].to<JsonArray>();
   for (size_t zone = 0; zone < ZONE_COUNT; ++zone) {
     relays.add(controller_.relayPin(zone));
-    adcPins.add(controller_.sensorPin(zone));
+    if (controller_.sensorPin(zone) == PROBE_SENSOR_PIN) adcPins.add(nullptr);
+    else adcPins.add(controller_.sensorPin(zone));
   }
   JsonObject oled = hardware["oled"].to<JsonObject>();
   oled["sda"] = display_.sdaPin(); oled["scl"] = display_.sclPin();
@@ -426,6 +467,7 @@ void NetworkManager::sendDebugSnapshot(uint32_t now, const char *requestId) {
   timings["loopDurationUs"] = controller_.lastLoopDurationUs();
   timings["maxLoopDurationUs"] = controller_.maxLoopDurationUs();
   timings["sampleDurationUs"] = controller_.sampleDurationUs();
+  appendSoilProbe(document["soilProbe"].to<JsonObject>(), now, true);
   JsonArray zones = document["zones"].to<JsonArray>();
   for (size_t zone = 0; zone < ZONE_COUNT; ++zone) {
     const SensorState &sensor = controller_.sensorState(zone);
@@ -638,7 +680,7 @@ bool NetworkManager::decodeConfigSnapshot(JsonObjectConst root,
   bool seen[ZONE_COUNT]{};
   const JsonArrayConst zones = incoming["zones"].as<JsonArrayConst>();
   if (zones.size() != ZONE_COUNT) {
-    error = "configuration must contain exactly four zones";
+    error = "configuration must contain exactly five zones";
     return false;
   }
 
@@ -650,7 +692,7 @@ bool NetworkManager::decodeConfigSnapshot(JsonObjectConst root,
 
     const uint8_t id = incomingZone["id"].as<uint8_t>();
     if (id == 0 || id > ZONE_COUNT || seen[id - 1]) {
-      error = "zone IDs must be unique values from 1 to 4";
+      error = "zone IDs must be unique values from 1 to 5";
       return false;
     }
     seen[id - 1] = true;
@@ -797,7 +839,7 @@ void NetworkManager::handleCommand(JsonObjectConst root, const char *type) {
   } else {
     const uint8_t zoneId = root["zoneId"] | 0;
     if (zoneId == 0 || zoneId > ZONE_COUNT) {
-      error = "zoneId must be from 1 to 4";
+      error = "zoneId must be from 1 to 5";
     } else if (strcmp(type, "zone.water") == 0) {
       const time_t currentTime = time(nullptr);
       const uint32_t expiresAt = root["expiresAtEpoch"] | 0;
@@ -925,6 +967,7 @@ void NetworkManager::sendTelemetry(uint32_t now) {
     document["telegramLastFailureStage"] = telegram_.lastFailureStage();
   }
 
+  appendSoilProbe(document["soilProbe"].to<JsonObject>(), now, false);
   JsonArray zones = document["zones"].to<JsonArray>();
   for (size_t zone = 0; zone < ZONE_COUNT; ++zone) {
     const SensorState &sensor = controller_.liveSensorState(zone);

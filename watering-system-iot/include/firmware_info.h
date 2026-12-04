@@ -2,6 +2,6 @@
 
 namespace watering {
 
-constexpr char FIRMWARE_VERSION[] = "0.8.5";
+constexpr char FIRMWARE_VERSION[] = "0.9.0";
 
 }  // namespace watering

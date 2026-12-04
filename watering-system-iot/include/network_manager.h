@@ -7,6 +7,7 @@
 #include "config_store.h"
 #include "diagnostics_commands.h"
 #include "display_manager.h"
+#include "soil_probe.h"
 #include "telegram_notifier.h"
 #include "watering_controller.h"
 
@@ -15,7 +16,8 @@ namespace watering {
 class NetworkManager {
  public:
   NetworkManager(WateringController &controller, ConfigStore &configStore,
-                 SystemConfig &config, TelegramNotifier &telegram, DisplayManager &display);
+                 SystemConfig &config, TelegramNotifier &telegram, DisplayManager &display,
+                 SoilProbe &probe);
 
   void begin();
   void loop(uint32_t now);
@@ -75,6 +77,8 @@ class NetworkManager {
   SystemConfig &config_;
   TelegramNotifier &telegram_;
   DisplayManager &display_;
+  SoilProbe &probe_;
+  void appendSoilProbe(JsonObject probe, uint32_t now, bool details) const;
   TransportClient webSocket_;
 
   bool wifiWasConnected_ = false;

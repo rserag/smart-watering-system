@@ -198,17 +198,17 @@ class SessionRequest(BootRequest):
 
 
 class PulseParameters(StrictRequest):
-    zoneId: int = Field(ge=1, le=4)
+    zoneId: int = Field(ge=1, le=5)
     durationMs: int = Field(ge=100, le=60000)
 
 
 class StopParameters(StrictRequest):
-    zoneId: int | None = Field(default=None, ge=1, le=4)
+    zoneId: int | None = Field(default=None, ge=1, le=5)
 
 
 class InputParameters(StrictRequest):
     input: Literal["soil", "tank"]
-    zoneId: int | None = Field(default=None, ge=1, le=4)
+    zoneId: int | None = Field(default=None, ge=1, le=5)
     raw: int | None = Field(default=None, ge=0, le=4095)
     low: bool | None = None
 
@@ -223,7 +223,7 @@ class InputParameters(StrictRequest):
 
 class ClearParameters(StrictRequest):
     input: Literal["soil", "tank", "all"]
-    zoneId: int | None = Field(default=None, ge=1, le=4)
+    zoneId: int | None = Field(default=None, ge=1, le=5)
 
     @model_validator(mode="after")
     def validate_input(self):
@@ -468,10 +468,11 @@ async def fallback_snapshot(session: AsyncSession, device: Device, state: dict) 
         "bootId": latest.boot_id if latest else device.boot_id, "sequence": payload.get("sequence"),
         "uptimeMs": payload.get("uptimeMs"), "configRevision": payload.get("configRevision", device.config_revision),
         "session": debug, "hardware": {"source": "documentedFallback", "board": "esp32dev",
-        "relayPins": [27, 26, 25, 33], "sensorPins": [34, 35, 36, 39], "tankPin": 23,
+        "relayPins": [27, 26, 25, 33, 18][:max(4, len(zones))], "sensorPins": [34, 35, 36, 39, None][:max(4, len(zones))], "tankPin": 23,
         "relayActiveHigh": True, "oled": {"sda": 21, "scl": 22, "address": 60, "available": None}},
         "tank": {"physicalLow": None, "effectiveLow": None, "low": payload.get("mainTankLow"),
-                 "pendingLow": None, "debounceRemainingMs": None, "overrideLow": None}, "zones": zones}, latest.received_at if latest else None
+                 "pendingLow": None, "debounceRemainingMs": None, "overrideLow": None}, "zones": zones,
+        "soilProbe": payload.get("soilProbe")}, latest.received_at if latest else None
 
 
 @router.get("/diagnostics")

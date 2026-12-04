@@ -23,12 +23,53 @@ struct StoredConfig {
   uint32_t checksum;
 };
 
+// Firmware before 0.9.0 stored four zones. Same field order as SystemConfig.
+constexpr size_t LEGACY_ZONE_COUNT = 4;
+struct LegacySystemConfig {
+  uint16_t schemaVersion;
+  uint32_t revision;
+  bool automaticWateringEnabled;
+  uint32_t sampleIntervalMs;
+  uint32_t telemetryIntervalMs;
+  uint8_t maxConcurrentZones;
+  ZoneConfig zones[LEGACY_ZONE_COUNT];
+};
+
+struct LegacyStoredConfig {
+  uint32_t magic;
+  uint16_t recordSize;
+  LegacySystemConfig config;
+  uint32_t checksum;
+};
+static_assert(sizeof(LegacyStoredConfig) == 148,
+              "the legacy record layout must match firmware 0.8.x");
+
 struct StoredPausedZones {
   uint32_t magic;
   uint8_t mask;
   uint8_t reserved[3];
   uint32_t checksum;
 };
+
+bool migrateLegacy(const LegacyStoredConfig &legacy, SystemConfig &config) {
+  if (legacy.magic != STORAGE_MAGIC || legacy.recordSize != sizeof(legacy) ||
+      legacy.checksum != ConfigStore::checksum(
+          reinterpret_cast<const uint8_t *>(&legacy.config), sizeof(legacy.config))) {
+    return false;
+  }
+  // Zones 1-4 keep their calibration; new zones start from safe defaults.
+  SystemConfig migrated = makeDefaultConfig();
+  migrated.schemaVersion = legacy.config.schemaVersion;
+  migrated.revision = legacy.config.revision;
+  migrated.automaticWateringEnabled = legacy.config.automaticWateringEnabled;
+  migrated.sampleIntervalMs = legacy.config.sampleIntervalMs;
+  migrated.telemetryIntervalMs = legacy.config.telemetryIntervalMs;
+  migrated.maxConcurrentZones = legacy.config.maxConcurrentZones;
+  memcpy(migrated.zones, legacy.config.zones, sizeof(legacy.config.zones));
+  if (!validateConfig(migrated).valid) return false;
+  config = migrated;
+  return true;
+}
 
 }  // namespace
 
@@ -38,8 +79,16 @@ bool ConfigStore::load(SystemConfig &config) {
     return false;
   }
 
-  StoredConfig stored{};
   const size_t storedLength = preferences.getBytesLength(STORAGE_KEY);
+  if (storedLength == sizeof(LegacyStoredConfig)) {
+    LegacyStoredConfig legacy{};
+    const size_t legacyRead =
+        preferences.getBytes(STORAGE_KEY, &legacy, sizeof(legacy));
+    preferences.end();
+    return legacyRead == sizeof(legacy) && migrateLegacy(legacy, config);
+  }
+
+  StoredConfig stored{};
   const size_t bytesRead =
       storedLength == sizeof(stored)
           ? preferences.getBytes(STORAGE_KEY, &stored, sizeof(stored))

@@ -19,7 +19,6 @@ class ConfigStore {
   bool loadTelegramHourlySilent(bool &enabled);
   bool saveTelegramHourlySilent(bool enabled);
 
- private:
   static uint32_t checksum(const uint8_t *data, size_t length);
 };
 

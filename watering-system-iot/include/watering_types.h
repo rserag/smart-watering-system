@@ -4,7 +4,13 @@
 
 namespace watering {
 
-constexpr size_t ZONE_COUNT = 4;
+constexpr size_t ZONE_COUNT = 5;
+// Zone 5 reads the SEM2255 RS-485 probe instead of an ADC pin. Its "raw"
+// value is volumetric moisture x10 (0-1000), so calibration uses that scale.
+constexpr size_t PROBE_ZONE = 4;
+constexpr uint8_t PROBE_SENSOR_PIN = 0xFF;
+constexpr uint16_t PROBE_RAW_MAX = 1000;
+constexpr uint16_t PROBE_MIN_CALIBRATION_SPAN = 50;
 constexpr uint16_t CONFIG_SCHEMA_VERSION = 1;
 
 constexpr uint16_t ADC_MIN_VALID = 50;
@@ -116,6 +122,7 @@ struct ValidationResult {
 SystemConfig makeDefaultConfig();
 ValidationResult validateConfig(const SystemConfig &config);
 int calculateMoisturePercent(int raw, int dryRaw, int wetRaw);
+uint16_t maxSensorRaw(size_t zone);
 const char *zonePhaseName(ZonePhase phase);
 const char *faultCodeName(FaultCode fault);
 

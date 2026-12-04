@@ -297,7 +297,7 @@ void TelegramNotifier::processRecoveryCommands(uint32_t now) {
   strlcpy(reply.acknowledgement, "Recovery reviewed", sizeof(reply.acknowledgement));
 
   if (request.action == TelegramRecoveryAction::Invalid) {
-    strlcpy(reply.text, "Use /faults, /clearfault 1 through 4, or /resume 1 through 4. Recovery buttons must come from this controller's current messages.", sizeof(reply.text));
+    strlcpy(reply.text, "Use /faults, /clearfault 1 through 5, or /resume 1 through 5. Recovery buttons must come from this controller's current messages.", sizeof(reply.text));
   } else if (request.action == TelegramRecoveryAction::List) {
     size_t used = snprintf(reply.text, sizeof(reply.text), "Controller: %s\nLive faults and paused channels (diagnostics simulation excluded):\n", DEVICE_ID);
     uint8_t count = 0;
