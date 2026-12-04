@@ -3,14 +3,20 @@
 #include "config_store.h"
 #include "display_manager.h"
 #include "network_manager.h"
+#include "soil_probe.h"
 #include "telegram_notifier.h"
 #include "watering_controller.h"
 #include "watering_types.h"
 
 namespace {
 
-constexpr uint8_t RELAY_PINS[watering::ZONE_COUNT] = {27, 26, 25, 33};
-constexpr uint8_t SENSOR_PINS[watering::ZONE_COUNT] = {34, 35, 36, 39};
+// Zone 5's relay uses GPIO 18, not 32: the old tank wire may still be on 32.
+constexpr uint8_t RELAY_PINS[watering::ZONE_COUNT] = {27, 26, 25, 33, 18};
+constexpr uint8_t SENSOR_PINS[watering::ZONE_COUNT] = {
+    34, 35, 36, 39, watering::PROBE_SENSOR_PIN};
+constexpr int8_t PROBE_RX_PIN = 16;
+constexpr int8_t PROBE_TX_PIN = 17;
+constexpr int8_t PROBE_DE_PIN = 4;
 constexpr uint8_t MAIN_TANK_LEVEL_PIN = 23;
 constexpr uint8_t OLED_SDA_PIN = 21;
 constexpr uint8_t OLED_SCL_PIN = 22;
@@ -23,8 +29,9 @@ watering::WateringController controller(RELAY_PINS, SENSOR_PINS,
 watering::TelegramNotifier telegram(controller, configStore);
 watering::DisplayManager display(OLED_SDA_PIN, OLED_SCL_PIN,
                                  OLED_I2C_ADDRESS);
+watering::SoilProbe probe(Serial2, PROBE_RX_PIN, PROBE_TX_PIN, PROBE_DE_PIN);
 watering::NetworkManager network(controller, configStore, systemConfig,
-                                 telegram, display);
+                                 telegram, display, probe);
 
 }  // namespace
 
@@ -57,6 +64,7 @@ void setup() {
   configStore.loadTelegramHourlySilent(telegramHourlySilent);
   telegram.begin(telegramDebugEnabled, telegramHourlySilent);
 
+  probe.begin();
   display.begin();
   display.update(controller, false, false, millis(), true);
   network.begin();
@@ -65,6 +73,10 @@ void setup() {
 void loop() {
   // Each service needs a timestamp after the preceding work: network callbacks
   // can start or renew tests, and network/NVS operations can block this loop.
+  probe.loop(millis());
+  uint16_t probeRaw = 0;
+  const bool probeFresh = probe.drivingReading(millis(), probeRaw);
+  controller.setProbeReading(probeFresh, probeRaw);
   controller.loop(millis());
   network.loop(millis());
   telegram.loop(millis(), network.wifiConnected());

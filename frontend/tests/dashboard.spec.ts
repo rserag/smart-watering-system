@@ -95,6 +95,10 @@ async function garden(page: Page) {
       return route.fulfill({contentType:'text/csv',headers:{'Content-Disposition':'attachment; filename="watering-history.csv"'},
         body:'row,zone_id\n'+Array.from({length:100005},(_,index)=>`${index},1\n`).join('')});
     }
+    if (path.endsWith('/soil-probe/history')) return route.fulfill({json:{layers:[1, 2, 3].map(layer => ({layer,points:[
+      {timestamp:new Date(now.getTime()-3600000).toISOString(),average:20+layer,minimum:19+layer,maximum:21+layer,samples:60},
+      {timestamp:now.toISOString(),average:21+layer,minimum:20+layer,maximum:22+layer,samples:60}]}))}});
+    if (path.endsWith('/zones/5/pulse')) return route.fulfill({json:{zoneId:5,revision:2,pulseOnMs:8000,soakMs:90000,maxPulseOnMs:45000}});
     if (path.endsWith('/history')) {
       state.historyFetches++;
       await state.historyGate;
@@ -468,6 +472,26 @@ test('shows actual thresholds and last report on every viewport', async ({page})
   await expect(page.getByText('30% reference')).toHaveCount(0);
   const dimensions=await page.evaluate(()=>({width:document.documentElement.clientWidth,scroll:document.documentElement.scrollWidth}));
   expect(dimensions.scroll).toBeLessThanOrEqual(dimensions.width);
+});
+
+test('probe zone shows each soil layer, its reply status and depth history', async ({page}) => {
+  const state = await garden(page);
+  state.device = {...device, firmwareVersion:'0.9.0',
+    zones:[...device.zones, {id:5, name:null, raw:235, filteredRaw:235, moisturePercent:23, sensorValid:true, phase:'disabled',
+      relayOn:false, wateringOnMsThisCycle:0, fault:null, lastWateredAt:null, thresholds:{startWateringPercent:20,stopWateringPercent:30}}],
+    soilProbe:{zoneId:5, drivingLayer:2, started:true, layers:[
+      {layer:1, address:1, moisturePercent:18.4, ageMs:1000, fresh:true, status:'ok', okCount:4, errorCount:0},
+      {layer:2, address:2, moisturePercent:23.5, ageMs:1000, fresh:true, status:'ok', okCount:4, errorCount:0},
+      {layer:3, address:3, moisturePercent:null, ageMs:null, fresh:false, status:'timeout', okCount:0, errorCount:4}]}};
+  await page.goto('/');
+  await page.getByRole('button', {name:/Zone 5,/}).click();
+  const profile = page.getByRole('region', {name:'Soil profile'});
+  await expect(profile.getByText('23.5%')).toBeVisible();
+  await expect(profile.getByText('middle · drives this zone')).toBeVisible();
+  await expect(profile.getByText('No reply')).toBeVisible();
+  await page.getByRole('button', {name:/View history/}).click();
+  await expect(page.getByRole('heading', {name:'Soil moisture by depth'})).toBeVisible();
+  await expect(page.getByText('Layer 2 · drives this zone')).toBeVisible();
 });
 
 test('pulse editor reads the device and confirms saving only after its response', async ({page}) => {

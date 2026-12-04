@@ -35,7 +35,8 @@ class CompleteConfiguration(ConfigurationValues):
     sampleIntervalMs: int
     telemetryIntervalMs: int
     maxConcurrentZones: Literal[1]
-    zones: list[CompleteZone] = Field(min_length=4, max_length=4)
+    # Firmware 0.9.0 adds zone 5 (the RS-485 probe); older controllers report four.
+    zones: list[CompleteZone] = Field(min_length=4, max_length=5)
 
 
 class CompleteSnapshot(BaseModel):
@@ -60,7 +61,7 @@ async def read_configuration(device_id: str) -> CompleteSnapshot:
     raw = await device_hub.request(device_id, {"type": "config.get"}, "config.snapshot")
     try:
         snapshot = CompleteSnapshot.model_validate(raw)
-        if {zone.id for zone in snapshot.config.zones} != {1, 2, 3, 4}:
+        if {zone.id for zone in snapshot.config.zones} != set(range(1, len(snapshot.config.zones) + 1)):
             raise ValueError("Unsupported zones")
         return snapshot
     except (ValidationError, ValueError) as exc:

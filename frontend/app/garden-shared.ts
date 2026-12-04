@@ -4,11 +4,20 @@ export type Zone = {
   phase: string; relayOn: boolean; wateringOnMsThisCycle: number; fault: string | null; lastWateredAt: string | null;
   paused?: boolean; recoveryGeneration?: number;
 };
+export type SoilProbeLayer = {
+  layer: number; address: number; moisturePercent: number | null; ageMs: number | null; fresh: boolean;
+  status: string; okCount: number; errorCount: number; lastFrame?: string;
+};
+export type SoilProbe = {
+  zoneId: number; drivingLayer: number; started: boolean; layers: SoilProbeLayer[];
+  rxPin?: number; txPin?: number; dePin?: number; baud?: number;
+};
 export type Device = {
   id: string; online: boolean; firmwareVersion: string | null; bootId: string | null; schemaVersion: number;
   configRevision: number; automaticWateringEnabled: boolean; lastSeenAt: string; wifiRssi: number | null;
   telemetryReceivedAt?: string | null; telemetryBootId?: string | null; telemetryId?: number | null;
   mainTankLow: boolean | null; mainTankLastChangedAt: string | null; zones: Zone[];
+  soilProbe?: SoilProbe | null;
   directTelegram: boolean; telegramDebugEnabled: boolean; telegramConfigured: boolean;
   telegramHourlySilent: boolean;
   telegramPendingMessages: number; telegramLastSendSucceeded: boolean;

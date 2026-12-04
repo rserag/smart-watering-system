@@ -1,7 +1,7 @@
 # Watering System ESP32 Firmware
 
-The ESP32 monitors four capacitive soil-moisture sensors and controls four relay
-channels. Watering decisions run locally and continue when Wi-Fi or the backend
+The ESP32 monitors four capacitive soil-moisture sensors and one SenTec SEM2255
+3M multi-depth probe, and controls five relay channels. Watering decisions run locally and continue when Wi-Fi or the backend
 is unavailable.
 
 ## Hardware mapping
@@ -12,6 +12,42 @@ is unavailable.
 | 2 | 26 | 35 |
 | 3 | 25 | 36 / VP |
 | 4 | 33 | 39 / VN |
+| 5 | 18 | SEM2255 probe over RS-485 |
+
+### SEM2255 soil probe (zone 5)
+
+Zone 5 reads a SenTec SEM2255 3M (three depths, moisture only, Modbus RTU at
+4800 baud 8N1). Per the manual each depth answers at its own address: 1 = top,
+2 = middle, 3 = bottom. Each reports volumetric moisture x10 in holding register
+0. The firmware polls the three addresses every 60 seconds without blocking the
+loop. The middle layer feeds zone 5. A layer that has not answered for about
+3 minutes is stale. An enabled zone 5 then raises a sensor fault, the same as an
+invalid ADC reading.
+
+Use a 3.3 V TTL-to-RS-485 adapter. An automatic-direction board (XY-017 type)
+needs only RX/TX. A MAX3485/SP3485 board also needs DE and /RE tied to GPIO 4,
+which the UART drives in hardware RS-485 mode. Do not use a 5 V MAX485 board:
+its RO output would drive 5 V into GPIO 16.
+
+| Connection | To |
+| --- | --- |
+| Adapter VCC / GND | ESP32 3.3 V / GND |
+| Adapter TXD (RO) | RX2 / GPIO 16 |
+| Adapter RXD (DI) | TX2 / GPIO 17 |
+| Adapter DE+/RE (MAX3485 only) | D4 / GPIO 4 |
+| Adapter A / B | Probe yellow (485-A) / blue (485-B) |
+| Probe brown / black | 5–30 V supply + / GND shared with the ESP32 |
+
+If no layer ever answers, swap TXD/RXD, then A/B. Neither swap damages
+anything. Diagnostics shows each layer's last reply bytes and its status: no
+reply, garbled reply or wrong address.
+
+Zone 5's calibration uses the probe's scale: `dryRaw`/`wetRaw` from 0 to 1000
+(0–100.0 %), with a span of at least 50. The defaults, dry 0 and wet 1000, make
+its percentage equal the measured moisture. Zone 5 starts disabled, so it only
+records. Before enabling it, compare its readings over time and set thresholds
+in measured-moisture terms. While a 60-second poll feeds a faster sample
+interval, dry/wet confirmations repeat the same probe value.
 
 ### OLED status display
 
@@ -29,7 +65,7 @@ of the display, not the visually similar SPI version. Many OLED boards already
 include I2C pull-up resistors; any pull-ups must go to 3.3 V, never 5 V.
 
 The display shows the main-tank interlock, automatic/manual mode, Wi-Fi (`W`),
-backend WebSocket (`B`), moisture percentage, and controller state for all four
+backend WebSocket (`B`), moisture percentage, and controller state for all five
 zones. A plus sign means the corresponding connection is active. A missing or
 failed OLED is logged over serial and does not prevent local watering.
 
@@ -76,8 +112,9 @@ relays are driven `LOW` before the controller loads saved configuration.
 - Sensor and maximum-watering faults turn the relay off and latch the zone in a
   fault state.
 
-Automatic watering is enabled for Zones 1–3 in the compiled defaults; Zone 4
-is disabled. Saved configuration takes precedence. At boot, the serial output
+Automatic watering is enabled for Zones 1–3 in the compiled defaults; Zones 4
+and 5 are disabled. Firmware 0.9.0 converts a four-zone configuration saved by
+0.8.x on first boot: zones 1–4 keep their calibration and zone 5 gets defaults. Saved configuration takes precedence. At boot, the serial output
 prints both the global automation state and each zone's enabled state.
 
 ## Configuration persistence
@@ -250,7 +287,7 @@ IDs, malformed JSON, and unsupported message types are rejected.
 
 ### Configuration snapshot
 
-`config.set` is a complete replacement, not a patch. It must contain all four
+`config.set` is a complete replacement, not a patch. It must contain all five
 zones and a revision newer than the active revision.
 
 ```json

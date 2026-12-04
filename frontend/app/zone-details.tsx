@@ -3,6 +3,7 @@
 import { useRef, useState } from 'react';
 import { type Device, type Zone, fetchJson, formatTime, zoneName } from './garden-shared';
 import PulseSettings from './pulse-settings';
+import SoilProfile from './soil-profile';
 import ZoneRecovery from './zone-recovery';
 
 export default function ZoneDetails({ deviceId, device, zone, online, canControl, now, onSnapshot, onSaved, onHistory }: {
@@ -61,6 +62,7 @@ export default function ZoneDetails({ deviceId, device, zone, online, canControl
       <div><dt>Last watered</dt><dd>{zone.lastWateredAt ? formatTime(zone.lastWateredAt) : 'No recorded watering'}</dd></div>
       <div><dt>Fault</dt><dd>{zone.fault ?? 'None'}</dd></div>
     </dl>
+    {device.soilProbe?.zoneId === zone.id && <SoilProfile probe={device.soilProbe} />}
     {!canControl && <p className="garden-caption">Read-only watering controls. Only the configured operator can change controller behavior.</p>}
     <ZoneRecovery device={{...device, online}} canControl={canControl} zone={zone} now={now} onSnapshot={onSnapshot} />
     <PulseSettings deviceId={deviceId} zoneId={zone.id} online={online} canControl={canControl} />

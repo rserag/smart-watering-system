@@ -199,7 +199,7 @@ def test_stop_can_cancel_an_expired_reported_lease(client):
     assert action(client, "debug.output.stop", session_id).status_code == 200
 
 
-@pytest.mark.parametrize("parameters", [{"zoneId": 0, "durationMs": 1000}, {"zoneId": 5, "durationMs": 1000},
+@pytest.mark.parametrize("parameters", [{"zoneId": 0, "durationMs": 1000}, {"zoneId": 6, "durationMs": 1000},
     {"zoneId": True, "durationMs": 1000}, {"zoneId": 1, "durationMs": 99}, {"zoneId": 1, "durationMs": 60001},
     {"zoneId": 1, "durationMs": "1000"}, {"zoneId": 1, "durationMs": 1000, "type": "config.set"}])
 def test_strict_action_validation_never_delivers(client, parameters):
@@ -433,6 +433,26 @@ def test_snapshot_validation_rejects_mixed_or_unsafe_observations():
         DebugSnapshot.model_validate(data)
     data = snapshot()
     data["zones"][0]["samples"] = [4096] * 16
+    with pytest.raises(ValidationError):
+        DebugSnapshot.model_validate(data)
+
+
+def test_snapshot_accepts_probe_zone_and_rejects_mismatched_pins():
+    data = snapshot()
+    probe_zone = {**deepcopy(data["zones"][0]), "id": 5, "physicalRaw": 235, "raw": 235,
+                  "samples": [0] * 16, "minRaw": 235, "maxRaw": 235, "filteredRaw": 235,
+                  "dryRaw": 0, "wetRaw": 1000}
+    data["zones"].append(probe_zone)
+    data["hardware"]["relayPins"].append(18)
+    data["hardware"]["sensorPins"].append(None)
+    data["soilProbe"] = {"zoneId": 5, "drivingLayer": 2, "started": True, "rxPin": 16, "txPin": 17,
+        "dePin": 4, "baud": 4800, "layers": [
+            {"layer": 1, "address": 1, "moisturePercent": 23.5, "ageMs": 1000, "fresh": True,
+             "status": "ok", "okCount": 3, "errorCount": 0, "lastFrame": "01 03 02 00 EB F9 CB"},
+            {"layer": 2, "address": 2, "moisturePercent": None, "ageMs": None, "fresh": False,
+             "status": "timeout", "okCount": 0, "errorCount": 3, "lastFrame": ""}]}
+    assert DebugSnapshot.model_validate(data).soilProbe.layers[0].moisturePercent == 23.5
+    data["hardware"]["sensorPins"].pop()
     with pytest.raises(ValidationError):
         DebugSnapshot.model_validate(data)
 

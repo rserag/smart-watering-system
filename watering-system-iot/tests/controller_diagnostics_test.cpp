@@ -8,8 +8,8 @@
 
 using namespace watering;
 namespace {
-constexpr uint8_t relays[ZONE_COUNT] = {1, 2, 3, 4};
-constexpr uint8_t soils[ZONE_COUNT] = {11, 12, 13, 14};
+constexpr uint8_t relays[ZONE_COUNT] = {1, 2, 3, 4, 5};
+constexpr uint8_t soils[ZONE_COUNT] = {11, 12, 13, 14, PROBE_SENSOR_PIN};
 constexpr uint8_t tank = 20;
 constexpr char sessionId[] = "12345678-1234-1234-1234-123456789abc";
 constexpr char otherSession[] = "87654321-1234-1234-1234-123456789abc";
@@ -25,7 +25,7 @@ void reset() {
   controller_test::timerCreateFails = false;
   controller_test::timerStartFails = false;
   controller_test::timerFailName = nullptr;
-  for (uint8_t pin : soils) controller_test::analog[pin] = 1250;
+  for (uint8_t pin : soils) if (pin != PROBE_SENSOR_PIN) controller_test::analog[pin] = 1250;
   controller_test::digital[tank] = HIGH;
 }
 SystemConfig config(bool enabled = false) {

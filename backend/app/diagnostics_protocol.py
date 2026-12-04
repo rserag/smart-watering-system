@@ -32,8 +32,9 @@ class DebugOled(BaseModel):
 class DebugHardware(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     board: Literal["esp32dev"]
-    relayPins: list[int] = Field(min_length=4, max_length=4)
-    sensorPins: list[int] = Field(min_length=4, max_length=4)
+    relayPins: list[int] = Field(min_length=4, max_length=5)
+    # None marks the zone read over RS-485 instead of an ADC pin.
+    sensorPins: list[int | None] = Field(min_length=4, max_length=5)
     tankPin: int = Field(ge=0, le=39)
     relayActiveHigh: bool
     oled: DebugOled
@@ -51,7 +52,7 @@ class DebugTank(BaseModel):
 
 class DebugZone(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
-    id: int = Field(ge=1, le=4)
+    id: int = Field(ge=1, le=5)
     physicalRaw: int = Field(ge=0, le=4095)
     raw: int = Field(ge=0, le=4095)
     samples: list[int] = Field(min_length=16, max_length=16)
@@ -92,6 +93,31 @@ class DebugZone(BaseModel):
         return self
 
 
+class DebugSoilProbeLayer(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    layer: int = Field(ge=1, le=5)
+    address: int = Field(ge=1, le=254)
+    moisturePercent: float | None = Field(ge=0, le=100)
+    ageMs: int | None = Field(ge=0)
+    fresh: bool
+    status: str = Field(max_length=20)
+    okCount: int = Field(ge=0)
+    errorCount: int = Field(ge=0)
+    lastFrame: str = Field(max_length=64)
+
+
+class DebugSoilProbe(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    zoneId: int = Field(ge=1, le=5)
+    drivingLayer: int = Field(ge=1, le=5)
+    started: bool
+    rxPin: int = Field(ge=0, le=39)
+    txPin: int = Field(ge=0, le=39)
+    dePin: int = Field(ge=0, le=39)
+    baud: int = Field(ge=1200, le=115200)
+    layers: list[DebugSoilProbeLayer] = Field(min_length=1, max_length=5)
+
+
 class DebugSnapshot(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     type: Literal["debug.snapshot"]
@@ -105,13 +131,16 @@ class DebugSnapshot(BaseModel):
     session: DebugSession
     hardware: DebugHardware
     tank: DebugTank
-    zones: list[DebugZone] = Field(min_length=4, max_length=4)
+    zones: list[DebugZone] = Field(min_length=4, max_length=5)
     timings: dict[str, int] | None = None
+    soilProbe: DebugSoilProbe | None = None
 
     @model_validator(mode="after")
     def validate_zones(self):
-        if {zone.id for zone in self.zones} != {1, 2, 3, 4}:
+        if {zone.id for zone in self.zones} != set(range(1, len(self.zones) + 1)):
             raise ValueError("Diagnostics must report each channel exactly once")
+        if len(self.hardware.relayPins) != len(self.zones) or len(self.hardware.sensorPins) != len(self.zones):
+            raise ValueError("Hardware pins must match the reported channels")
         if self.session.mode == "simulation" and any(zone.relayOn for zone in self.zones):
             raise ValueError("Physical outputs cannot run in simulation")
         return self
@@ -128,6 +157,6 @@ class DebugAction(BaseModel):
     command: str = Field(min_length=1, max_length=100)
     status: Literal["started", "completed", "cancelled"]
     uptimeMs: int = Field(ge=0)
-    zoneId: int | None = Field(default=None, ge=1, le=4)
+    zoneId: int | None = Field(default=None, ge=1, le=5)
     message: str | None = Field(default=None, max_length=2000)
     result: dict[str, Any] | list[int] | None = None

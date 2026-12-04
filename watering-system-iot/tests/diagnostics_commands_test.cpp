@@ -32,7 +32,7 @@ void testTypedAndFixedDeadline() {
   document["durationMs"] = 60001; assert(!valid(document));
   document["durationMs"] = 60000; assert(valid(document));
   document["zoneId"] = 0; assert(!valid(document));
-  document["zoneId"] = 5; assert(!valid(document));
+  document["zoneId"] = 6; assert(!valid(document));
   document["zoneId"] = 1.5; assert(!valid(document));
   document["zoneId"] = 1; document["expectedBootId"] = "old-boot"; assert(!valid(document));
   document["expectedBootId"] = boot; document["expiresAtEpoch"] = epoch; assert(!valid(document));

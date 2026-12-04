@@ -39,6 +39,14 @@ SystemConfig makeDefaultConfig() {
     zone.maxWateringOnMsPerCycle = 60000;
     zone.cooldownMs = 1800000;
   }
+  // Probe zone: dry 0 / wet 1000 makes its percentage equal to measured
+  // volumetric moisture. It stays disabled (record only) until tuned.
+  ZoneConfig &probe = config.zones[PROBE_ZONE];
+  probe.enabled = false;
+  probe.dryRaw = 0;
+  probe.wetRaw = PROBE_RAW_MAX;
+  probe.startWateringPercent = 20;
+  probe.stopWateringPercent = 30;
 
   return config;
 }
@@ -64,11 +72,13 @@ ValidationResult validateConfig(const SystemConfig &config) {
 
   for (size_t index = 0; index < ZONE_COUNT; ++index) {
     const ZoneConfig &zone = config.zones[index];
-    if (zone.dryRaw < 0 || zone.dryRaw > 4095 || zone.wetRaw < 0 ||
-        zone.wetRaw > 4095) {
-      return invalid("a calibration value is outside the ADC range");
+    const int maxRaw = maxSensorRaw(index);
+    if (zone.dryRaw < 0 || zone.dryRaw > maxRaw || zone.wetRaw < 0 ||
+        zone.wetRaw > maxRaw) {
+      return invalid("a calibration value is outside the sensor range");
     }
-    if (abs(zone.dryRaw - zone.wetRaw) < MIN_CALIBRATION_SPAN) {
+    if (abs(zone.dryRaw - zone.wetRaw) <
+        (index == PROBE_ZONE ? PROBE_MIN_CALIBRATION_SPAN : MIN_CALIBRATION_SPAN)) {
       return invalid("a calibration span is too small");
     }
     if (zone.startWateringPercent > 100 ||
@@ -101,6 +111,10 @@ ValidationResult validateConfig(const SystemConfig &config) {
   result.valid = true;
   strlcpy(result.message, "valid", sizeof(result.message));
   return result;
+}
+
+uint16_t maxSensorRaw(size_t zone) {
+  return zone == PROBE_ZONE ? PROBE_RAW_MAX : 4095;
 }
 
 int calculateMoisturePercent(int raw, int dryRaw, int wetRaw) {

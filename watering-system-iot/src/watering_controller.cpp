@@ -23,6 +23,7 @@ void WateringController::begin(const SystemConfig &config, ConfigStore *store) {
     digitalWrite(relayPins_[zone], LOW);
     pinMode(relayPins_[zone], OUTPUT);
 
+    if (sensorPins_[zone] == PROBE_SENSOR_PIN) continue;
     pinMode(sensorPins_[zone], INPUT);
     analogSetPinAttenuation(sensorPins_[zone], ADC_11db);
   }
@@ -540,8 +541,8 @@ bool WateringController::debugStop(int zone, uint32_t now, const char *&error, c
 bool WateringController::setDebugSoil(size_t zone, int raw, uint32_t now,
                                      const char *&error) {
   if (debugMode_ != DebugMode::Simulation || debugLeaseRemainingMs(now) == 0 ||
-      zone >= ZONE_COUNT || raw < 0 || raw > 4095) {
-    error = "soil injection requires simulation and an ADC value from 0 to 4095"; return false;
+      zone >= ZONE_COUNT || raw < 0 || raw > maxSensorRaw(zone)) {
+    error = "soil injection requires simulation and a raw value within the sensor range"; return false;
   }
   soilOverrides_[zone] = raw;
   stateChanged_ = true;
@@ -583,6 +584,11 @@ bool WateringController::clearDebugInput(const char *input, int zone,
 }
 
 void WateringController::debugSample(uint32_t now) { sampleAllSensors(now); }
+
+void WateringController::setProbeReading(bool valid, uint16_t moistureRaw) {
+  probeValid_ = valid;
+  probeRaw_ = valid ? moistureRaw : 0;
+}
 
 void WateringController::addDebugAction(const char *requestId, const char *command,
                                        const char *status, uint32_t now,
@@ -815,13 +821,24 @@ void WateringController::sampleAllSensors(uint32_t now) {
   Serial.println("Moisture sensor readings:");
   for (size_t zone = 0; zone < ZONE_COUNT; ++zone) {
     SensorState &sensor = sensors_[zone];
-    sensor.physicalRaw = readAveragedRaw(sensorPins_[zone], sensor);
-    const uint16_t raw = debugMode_ == DebugMode::Simulation && soilOverrides_[zone] >= 0
-                             ? soilOverrides_[zone] : sensor.physicalRaw;
+    const bool probeZone = sensorPins_[zone] == PROBE_SENSOR_PIN;
+    if (probeZone) {
+      sensor.physicalRaw = probeRaw_;
+      sensor.minRaw = sensor.maxRaw = probeRaw_;
+    } else {
+      sensor.physicalRaw = readAveragedRaw(sensorPins_[zone], sensor);
+    }
+    const bool overridden = debugMode_ == DebugMode::Simulation && soilOverrides_[zone] >= 0;
+    const uint16_t raw = overridden ? soilOverrides_[zone] : sensor.physicalRaw;
     sensor.latestRaw = raw;
     sensor.lastReadingAt = now;
 
-    const bool valid = raw >= ADC_MIN_VALID && raw <= ADC_MAX_VALID;
+    // shortcut: the probe zone re-reads the last 60 s probe poll every sample,
+    // so its dry/wet confirmations repeat one value; poll faster before relying
+    // on confirmation counts for watering.
+    const bool valid = probeZone
+                           ? (overridden || probeValid_) && raw <= PROBE_RAW_MAX
+                           : raw >= ADC_MIN_VALID && raw <= ADC_MAX_VALID;
     if (!valid) {
       sensor.valid = false;
       sensor.validSampleCount = 0;

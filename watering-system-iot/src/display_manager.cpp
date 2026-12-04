@@ -105,7 +105,8 @@ void DisplayManager::draw(const WateringController &controller,
       snprintf(line, sizeof(line), "Z%u  --%% %s",
                static_cast<unsigned>(zone + 1), zoneStatus(state));
     }
-    display_.setCursor(0, 22 + static_cast<int16_t>(zone) * 10);
+    // 9 px rows: five zones fit below the 20 px header on a 64 px panel.
+    display_.setCursor(0, 21 + static_cast<int16_t>(zone) * 9);
     display_.print(line);
   }
 }

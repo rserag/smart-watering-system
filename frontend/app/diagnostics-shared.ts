@@ -1,4 +1,4 @@
-import type { Device } from './garden-shared';
+import type { Device, SoilProbe } from './garden-shared';
 
 export const DIAGNOSTICS_OPERATOR = 'sahakyan.raphayel@gmail.com';
 export type DebugMode = 'observe' | 'hardware' | 'simulation';
@@ -16,9 +16,10 @@ export type DebugSnapshot = {
   type: string; schemaVersion: number; deviceId: string; bootId: string | null; sequence: number | null; uptimeMs: number | null;
   configRevision: number; session: DebugSession;
   timings?: { loopDurationUs: number; maxLoopDurationUs: number; sampleDurationUs: number };
-  hardware: { board: string; source?: string; relayPins: number[]; sensorPins: number[]; tankPin: number; relayActiveHigh: boolean; oled: { sda: number; scl: number; address: number; available: boolean | null } };
+  hardware: { board: string; source?: string; relayPins: number[]; sensorPins: (number | null)[]; tankPin: number; relayActiveHigh: boolean; oled: { sda: number; scl: number; address: number; available: boolean | null } };
   tank: { physicalLow: boolean | null; effectiveLow: boolean | null; low: boolean | null; pendingLow: boolean | null; debounceRemainingMs: number | null; overrideLow: boolean | null };
   zones: DebugZone[];
+  soilProbe?: SoilProbe | null;
 };
 export type DebugAction = {
   id: number | string; requestId: string; command: string; status: string; message?: string | null;
@@ -46,18 +47,18 @@ export const commandExamples: Record<DebugCommand, Record<string, unknown>> = {
 
 export function validateCommand(command: DebugCommand, parameters: Record<string, unknown>, mode: DebugMode): string | null {
   const integer = (value: unknown, min: number, max: number) => typeof value === 'number' && Number.isInteger(value) && value >= min && value <= max;
-  const zone = () => integer(parameters.zoneId, 1, 4);
+  const zone = () => integer(parameters.zoneId, 1, 5);
   let allowed: string[] = [];
   let error: string | null = null;
   switch (command) {
-    case 'debug.output.pulse': allowed = ['zoneId', 'durationMs']; if (!zone() || !integer(parameters.durationMs, 100, 60000)) error = 'Choose zone 1–4 and an integer duration of 100–60000 ms.'; break;
-    case 'debug.output.stop': allowed = ['zoneId']; if (parameters.zoneId !== undefined && !zone()) error = 'Zone must be 1–4, or omit it to stop all outputs.'; break;
+    case 'debug.output.pulse': allowed = ['zoneId', 'durationMs']; if (!zone() || !integer(parameters.durationMs, 100, 60000)) error = 'Choose zone 1–5 and an integer duration of 100–60000 ms.'; break;
+    case 'debug.output.stop': allowed = ['zoneId']; if (parameters.zoneId !== undefined && !zone()) error = 'Zone must be 1–5, or omit it to stop all outputs.'; break;
     case 'debug.input.set':
       allowed = parameters.input === 'soil' ? ['input', 'zoneId', 'raw'] : ['input', 'low'];
       if (mode !== 'simulation') error = 'Input injection requires a simulation session.';
-      else if (parameters.input === 'soil' ? !zone() || !integer(parameters.raw, 0, 4095) : parameters.input !== 'tank' || typeof parameters.low !== 'boolean') error = 'Use soil with zone 1–4 and raw 0–4095, or tank with a boolean low value.';
+      else if (parameters.input === 'soil' ? !zone() || !integer(parameters.raw, 0, 4095) : parameters.input !== 'tank' || typeof parameters.low !== 'boolean') error = 'Use soil with zone 1–5 and raw 0–4095, or tank with a boolean low value.';
       break;
-    case 'debug.input.clear': allowed = ['input', 'zoneId']; if (mode !== 'simulation') error = 'Releasing injected inputs requires a simulation session.'; else if (!['soil', 'tank', 'all'].includes(String(parameters.input)) || (parameters.zoneId !== undefined && (parameters.input !== 'soil' || !zone()))) error = 'Choose soil, tank, or all; an optional zone 1–4 is only valid for soil.'; break;
+    case 'debug.input.clear': allowed = ['input', 'zoneId']; if (mode !== 'simulation') error = 'Releasing injected inputs requires a simulation session.'; else if (!['soil', 'tank', 'all'].includes(String(parameters.input)) || (parameters.zoneId !== undefined && (parameters.input !== 'soil' || !zone()))) error = 'Choose soil, tank, or all; an optional zone 1–5 is only valid for soil.'; break;
     case 'debug.oled.test': allowed = ['pattern', 'durationMs']; if (!['checkerboard', 'text', 'off'].includes(String(parameters.pattern)) || !integer(parameters.durationMs, 100, 10000)) error = 'Choose checkerboard, text, or off and an integer duration of 100–10000 ms.'; break;
     case 'debug.sample': case 'debug.i2c.scan': case 'debug.automation.resume': break;
     default: return 'This command is not supported.';

@@ -73,7 +73,7 @@ The firmware has not been flashed automatically because uploading can affect con
 
 The firmware supports a 0.96-inch, 128 x 64 SSD1306 I2C OLED at address `0x3C`.
 Connect VCC to 3.3 V, GND to GND, SDA to D21 / GPIO 21, and SCL to D22 /
-GPIO 22. The screen shows tank, network, and four-zone moisture/controller
+GPIO 22. The screen shows tank, network, and five-zone moisture/controller
 status; watering continues safely if the OLED is missing. See the
 [`watering-system-iot` hardware guide](watering-system-iot/README.md#oled-status-display)
 for electrical details.
@@ -81,7 +81,8 @@ for electrical details.
 ### Diagnostics and manual testing
 
 Open **Diagnostics** in the existing website to inspect every configured soil
-sensor, the main-tank input, the four relays, and the OLED in one place. The
+sensor, the SEM2255 probe's per-layer replies, the main-tank input, the relays,
+and the OLED in one place. The
 30-pin board view matches the USB-C ESP32 board: select a connection to inspect
 its role. The signal trace shows the sixteen physical ADC conversions, batch
 mean, effective input, filter, calibration, relative moisture, validation
@@ -310,7 +311,7 @@ watering checks; the existing soak interval and other settings are preserved.
 
 The authenticated `GET /api/devices/{device_id}/zones/{zone_id}/pulse` endpoint
 reads the live configuration. `PATCH` accepts `pulseOnMs` and `expectedRevision`.
-The backend reads a fresh, complete four-zone snapshot, checks the revision and
+The backend reads a fresh, complete snapshot (four zones before firmware 0.9.0, five after), checks the revision and
 zone limit, then sends `config.set` over the existing device WebSocket. Success
 requires an `applied` acknowledgement and a matching read-back. The firmware
 persists the setting across restarts; no firmware update or database migration

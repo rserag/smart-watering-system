@@ -75,6 +75,18 @@ class ZoneSample(Base):
     fault: Mapped[str | None] = mapped_column(String(100))
 
 
+class SoilProbeSample(Base):
+    __tablename__ = "soil_probe_samples"
+    __table_args__ = (Index("ix_soil_probe_device_layer_received", "device_id", "layer", "received_at"),)
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    telemetry_id: Mapped[int] = mapped_column(ForeignKey("telemetry_samples.id", ondelete="CASCADE"), index=True)
+    device_id: Mapped[str] = mapped_column(ForeignKey("devices.id", ondelete="CASCADE"))
+    layer: Mapped[int] = mapped_column(Integer)
+    received_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    moisture_percent: Mapped[float] = mapped_column(Float)
+
+
 class WateringEvent(Base):
     __tablename__ = "watering_events"
     __table_args__ = (Index("ix_event_device_zone_started", "device_id", "zone_id", "started_at"),)
